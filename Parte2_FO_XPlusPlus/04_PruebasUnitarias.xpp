@@ -1,0 +1,66 @@
+[SysTestClass]
+public class XYZPurchReviewValidationTest extends SysTestCase
+{
+    PurchTable purchTable;
+    PurchParameters purchParams;
+
+    public void setUp()
+    {
+        super();
+        ttsbegin;
+        purchParams = PurchParameters::find(true);
+        purchParams.XYZReviewMinAmount = 10000;
+        purchParams.XYZReviewMaxDays = 5;
+        purchParams.update();
+        ttscommit;
+    }
+
+    public void tearDown()
+    {
+        ttsbegin;
+        purchParams = PurchParameters::find(true);
+        purchParams.XYZReviewMinAmount = 0;
+        purchParams.update();
+        ttscommit;
+        super();
+    }
+
+    [SysTestMethod]
+    public void testOrderBelowMinAmount_NoReviewRequired()
+    {
+        purchTable = this.createTestPurchOrder(5000);
+        boolean result = purchTable.validateWrite();
+
+        this.assertTrue(result, "Debe validar OK");
+        this.assertEquals(XYZPurchReviewStatus::NotRequired,
+            purchTable.XYZReviewStatus, "Debe quedar en No requerida");
+    }
+
+    [SysTestMethod]
+    public void testOrderAboveMinAmount_BlocksWithoutApproval()
+    {
+        purchTable = this.createTestPurchOrder(15000);
+        purchTable.PurchStatus = PurchStatus::Received;
+        boolean result = purchTable.validateWrite();
+
+        this.assertFalse(result, "Debe bloquearse");
+        this.assertEquals(XYZPurchReviewStatus::Pending,
+            purchTable.XYZReviewStatus, "Debe cambiar a Pendiente");
+    }
+
+    [SysTestMethod]
+    public void testOrderApproved_Passes()
+    {
+        purchTable = this.createTestPurchOrder(15000);
+        purchTable.XYZReviewStatus = XYZPurchReviewStatus::Approved;
+        purchTable.PurchStatus = PurchStatus::Received;
+
+        this.assertTrue(purchTable.validateWrite(), "Aprobada debe pasar");
+    }
+
+    private PurchTable createTestPurchOrder(AmountMST _amount)
+    {
+        // crea orden de prueba con una linea del monto indicado
+        // ... codigo omitido
+    }
+}

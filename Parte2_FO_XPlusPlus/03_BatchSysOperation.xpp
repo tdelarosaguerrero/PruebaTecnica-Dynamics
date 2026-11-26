@@ -1,0 +1,94 @@
+// CONTRATO
+[DataContractAttribute]
+public class XYZPurchReviewAlertContract
+{
+    boolean simulationMode;
+
+    [DataMemberAttribute('SimulationMode')]
+    public boolean parmSimulationMode(boolean _simulationMode = simulationMode)
+    {
+        simulationMode = _simulationMode;
+        return simulationMode;
+    }
+}
+
+// SERVICIO
+public class XYZPurchReviewAlertService
+{
+    public void processAlerts(XYZPurchReviewAlertContract _contract)
+    {
+        PurchTable              purchTable;
+        PurchParameters         purchParams = PurchParameters::find();
+        XYZPurchReviewAlertLog  alertLog;
+        TransDate               limitDate;
+        Counter                 alertCount = 0;
+        boolean                 isSimulation = _contract.parmSimulationMode();
+
+        limitDate = DateTimeUtil::getToday(DateTimeUtil::getUserPreferredTimeZone())
+                    - purchParams.XYZReviewMaxDays;
+
+        if (!isSimulation)
+        {
+            ttsbegin;
+        }
+
+        // notexists join para no meter duplicados y no hacer select dentro del while
+        while select PurchId, DataAreaId, CreatedBy, CreatedDateTime from purchTable
+            where purchTable.XYZReviewStatus == XYZPurchReviewStatus::Pending
+               && purchTable.CreatedDateTime < DateTimeUtil::newDateTime(limitDate, 0)
+            notexists join alertLog
+                where alertLog.PurchId == purchTable.PurchId
+                   && alertLog.DataAreaId == purchTable.DataAreaId
+        {
+            if (!isSimulation)
+            {
+                alertLog.clear();
+                alertLog.PurchId = purchTable.PurchId;
+                alertLog.DataAreaId = purchTable.DataAreaId;
+                alertLog.AlertDate = DateTimeUtil::getToday(DateTimeUtil::getUserPreferredTimeZone());
+                alertLog.insert();
+            }
+
+            alertCount++;
+            info(strFmt("@SYS4005270", purchTable.PurchId));
+        }
+
+        if (!isSimulation)
+        {
+            ttscommit;
+        }
+
+        if (isSimulation)
+        {
+            info(strFmt("Simulacion: %1 ordenes encontradas", alertCount));
+        }
+        else
+        {
+            info(strFmt("Proceso completado: %1 alertas", alertCount));
+        }
+    }
+}
+
+// CONTROLADOR
+public class XYZPurchReviewAlertController extends SysOperationServiceController
+{
+    public void new()
+    {
+        super();
+        this.parmClassName(classStr(XYZPurchReviewAlertService));
+        this.parmMethodName(methodStr(XYZPurchReviewAlertService, processAlerts));
+        this.parmDialogCaption("@XYZ:AlertBatchCaption");
+    }
+
+    public static void main(Args _args)
+    {
+        XYZPurchReviewAlertController controller = new XYZPurchReviewAlertController();
+        controller.parmShowDialog(true);
+        controller.startOperation();
+    }
+
+    public boolean canGoBatch()
+    {
+        return true;
+    }
+}

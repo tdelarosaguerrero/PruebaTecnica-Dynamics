@@ -1,0 +1,53 @@
+// Use CoC en validateWrite porque es donde naturalmente va la validacion
+// antes de guardar. Llamo next para no romper otras extensiones.
+
+[ExtensionOf(tableStr(PurchTable))]
+public final class XYZPurchTable_Extension
+{
+    public boolean validateWrite()
+    {
+        boolean isValid = next validateWrite();
+
+        if (isValid)
+        {
+            isValid = this.xyzValidateReviewStatus();
+        }
+
+        return isValid;
+    }
+
+    private boolean xyzValidateReviewStatus()
+    {
+        boolean             ret = true;
+        PurchParameters     purchParams = PurchParameters::find();
+        PurchTotals         purchTotals;
+        AmountMST           orderTotal;
+
+        if (purchParams.XYZReviewMinAmount <= 0)
+        {
+            return true; // no hay monto configurado, no validar
+        }
+
+        purchTotals = PurchTotals::newPurchTable(this);
+        purchTotals.calc();
+        orderTotal = purchTotals.purchTotalAmount();
+
+        if (orderTotal > purchParams.XYZReviewMinAmount)
+        {
+            // poner en pendiente si no estaba en revision
+            if (this.XYZReviewStatus == XYZPurchReviewStatus::NotRequired)
+            {
+                this.XYZReviewStatus = XYZPurchReviewStatus::Pending;
+            }
+
+            // bloquear si no esta aprobada
+            if (this.PurchStatus == PurchStatus::Received
+                && this.XYZReviewStatus != XYZPurchReviewStatus::Approved)
+            {
+                ret = checkFailed("@XYZ:ReviewRequiredError");
+            }
+        }
+
+        return ret;
+    }
+}
