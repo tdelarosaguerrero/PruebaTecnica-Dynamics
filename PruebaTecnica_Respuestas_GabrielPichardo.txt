@@ -1,0 +1,1051 @@
+================================================================================
+PRUEBA TECNICA - ESPECIALISTA ANALISTA DESARROLLADOR DYNAMICS (CRM Y F&O)
+================================================================================
+Candidato: Gabriel Pichardo
+Fecha: Noviembre 2026
+
+
+================================================================================
+PARTE 1 - PREGUNTAS TEORICAS (40 puntos)
+================================================================================
+
+--------------------------------------------------------------------------------
+P1. Extensibilidad en F&O - Chain of Command
+--------------------------------------------------------------------------------
+Respuesta: C
+
+La C es correcta. Con CoC se usa [ExtensionOf(tableStr(PurchTable))] en una clase
+final y se llama next validateWrite() para no romper la cadena. La A no sirve
+porque ya no se usa herencia para esto, la B (overlayering) ya esta deprecado
+desde hace rato, y la D con metodos estaticos no tiene sentido para CoC.
+
+
+--------------------------------------------------------------------------------
+P2. Plug-ins en CRM - Asignacion de campos
+--------------------------------------------------------------------------------
+Respuesta: B
+
+PreOperation sincrono es el unico que permite modificar el Target antes de que
+se guarde. Si usas PostOperation ya es muy tarde, el registro ya se guardo.
+Asincrono tampoco sirve porque no hay garantia de cuando se ejecuta.
+
+
+--------------------------------------------------------------------------------
+P3. Seguridad en CRM - Nivel de acceso
+--------------------------------------------------------------------------------
+Respuesta: D
+
+Clasico problema de niveles de acceso. Si tiene Leer a nivel Usuario solo ve
+lo suyo. Para ver los de su unidad de negocio tiene que ser Business Unit.
+Las otras opciones no tienen nada que ver con el problema real.
+
+
+--------------------------------------------------------------------------------
+P4. Seguridad en F&O - Formulario nuevo
+--------------------------------------------------------------------------------
+Respuesta: A
+
+El patron es: privilegio -> deber -> rol. Crear un privilegio con el menu item
+como punto de entrada, meterlo en un duty y agregar el duty al rol. Las otras
+son malas practicas o no aplican (XDS es para filtrar datos, no acceso).
+
+
+--------------------------------------------------------------------------------
+P5. Integraciones en F&O - Importacion masiva
+--------------------------------------------------------------------------------
+Respuesta: B
+
+500k lineas mensuales = DMF sin duda. OData linea por linea tardaria una
+eternidad, Power Automate no esta hecho para ese volumen. DMF procesa por
+conjuntos y corre en batch, es lo que toca usar.
+
+
+--------------------------------------------------------------------------------
+P6. SQL Server - Indices y funciones
+--------------------------------------------------------------------------------
+Respuesta: C
+
+CONVERT sobre la columna mata el indice (no es SARGable). La forma correcta:
+
+    WHERE FechaCreacion >= '2026-11-01' AND FechaCreacion < '2026-11-02'
+
+Asi si usa el indice. Las otras opciones siguen teniendo el mismo problema
+o son parches que no resuelven nada.
+
+
+--------------------------------------------------------------------------------
+P7. SQL Server - Bloqueos en actualizaciones masivas
+--------------------------------------------------------------------------------
+Respuesta: D
+
+5 millones de filas en una transaccion = bloqueos garantizados y escalado a
+nivel tabla. Hay que partir en lotes (5000 mas o menos) con commits entre
+cada uno. NOLOCK es peligroso, timeout no resuelve nada.
+
+
+--------------------------------------------------------------------------------
+P8. SQL Server - Log de transacciones
+--------------------------------------------------------------------------------
+Respuesta: A
+
+LOG_BACKUP en log_reuse_wait_desc = no hay backups de log. En FULL el log
+crece hasta que lo respaldas. Programar backups cada 15-30 min y listo.
+SHRINKFILE sin backup no hace nada, cambiar a SIMPLE te rompe el recovery.
+
+
+--------------------------------------------------------------------------------
+P9. ALM y Despliegues
+--------------------------------------------------------------------------------
+
+F&O:
+Ramas: main (prod), develop, feature/*
+Pipeline en DevOps genera el deployable package, se sube a LCS.
+DEV -> TEST (Tier 1) -> UAT (Tier 2) -> PROD con aprobaciones en cada paso.
+Para reversa: mantener el package anterior en LCS listo para aplicar.
+
+CRM:
+Solucion no gestionada en DEV, SolutionPackager para versionar en Git.
+Exportar como gestionada para los otros ambientes.
+Se puede usar Package Deployer si hay datos de config que mover.
+Reversa: tener la version anterior de la solucion gestionada lista.
+
+Aprobaciones: PR para merges, gate manual antes de PROD.
+
+
+--------------------------------------------------------------------------------
+P10. Incidente Critico
+--------------------------------------------------------------------------------
+
+(a) Prioridad de acciones:
+
+Primero el backup de log de CRM. 31 horas sin backup y 380GB de log es critico,
+se puede llenar el disco en cualquier momento. Despues revisar los jobs failed
+para entender que esta pasando. El batch de F&O puede esperar un poco si no
+esta bloqueando otras cosas.
+
+(b) Soluciones:
+
+Temporal: backup de log ya, cancelar los jobs problematicos, reiniciar el
+Async Service si hace falta. En F&O ver si el batch avanza o esta trabado.
+
+Causa probable: algun plugin o workflow haciendo operaciones masivas sin
+paginar, genera timeouts, los reintentos acumulan mas jobs.
+
+Definitiva: revisar el codigo, optimizar consultas, poner backups de log
+automaticos cada 15 min, monitorear el tamano del log.
+
+(c) Informe:
+- Resumen ejecutivo
+- Timeline del incidente
+- Impacto
+- Que se hizo
+- Causa raiz
+- Acciones correctivas
+- Acciones preventivas
+- Lecciones aprendidas
+
+(d) Para el junior:
+
+Sentarse con el a revisar como se diagnostico: que significa LOG_BACKUP en
+el wait desc, como filtrar System Jobs por Failed, como saber si un batch
+esta trabado vs procesando lento. Que el practique con un escenario simulado.
+
+(e) A Microsoft:
+
+We are experiencing critical performance issues in our CRM on-premises
+environment with 18,000 system jobs stuck in Waiting status and multiple
+SQL timeout errors. The transaction log has grown to 380GB with no backup
+in 31 hours. We need urgent assistance to stabilize the system and identify
+the root cause of the timeout errors.
+
+
+================================================================================
+PARTE 2 - DESARROLLO TECNICO: DYNAMICS 365 F&O (30 puntos)
+================================================================================
+
+--------------------------------------------------------------------------------
+ENTREGABLE 1: Lista de objetos AOT
+--------------------------------------------------------------------------------
+
+Modelo: XYZPurchReview
+
+EDTs:
+- XYZPurchReviewMinAmount (extiende AmountMST)
+- XYZPurchReviewMaxDays (extiende Days)
+- XYZPurchReviewJustification (String 250)
+
+Enum:
+- XYZPurchReviewStatus: NotRequired(0), Pending(1), Approved(2), Rejected(3)
+
+Extensiones de tabla:
+- PurchParameters.XYZPurchReview -> XYZReviewMinAmount, XYZReviewMaxDays
+- PurchTable.XYZPurchReview -> XYZReviewJustification, XYZReviewStatus
+
+Tabla nueva:
+- XYZPurchReviewAlertLog (bitacora)
+
+Extensiones de formulario:
+- PurchParameters.XYZPurchReview
+- PurchTable.XYZPurchReview
+
+Data Entity:
+- XYZPurchReviewEntity
+
+Clases:
+- XYZPurchTable_Extension (CoC)
+- XYZPurchReviewAlertContract
+- XYZPurchReviewAlertService
+- XYZPurchReviewAlertController
+- XYZPurchReviewValidationTest
+
+Seguridad:
+- XYZPurchReviewApprovePrivilege
+- XYZPurchReviewMaintainDuty
+- XYZPurchReviewerRole
+
+Etiquetas en XYZPurchReview.en-us.label.txt
+
+
+--------------------------------------------------------------------------------
+ENTREGABLE 2: Codigo X++ - Validacion con CoC (Punto 3)
+--------------------------------------------------------------------------------
+
+// Use CoC en validateWrite porque es donde naturalmente va la validacion
+// antes de guardar. Llamo next para no romper otras extensiones.
+
+[ExtensionOf(tableStr(PurchTable))]
+public final class XYZPurchTable_Extension
+{
+    public boolean validateWrite()
+    {
+        boolean isValid = next validateWrite();
+
+        if (isValid)
+        {
+            isValid = this.xyzValidateReviewStatus();
+        }
+
+        return isValid;
+    }
+
+    private boolean xyzValidateReviewStatus()
+    {
+        boolean             ret = true;
+        PurchParameters     purchParams = PurchParameters::find();
+        PurchTotals         purchTotals;
+        AmountMST           orderTotal;
+
+        if (purchParams.XYZReviewMinAmount <= 0)
+        {
+            return true; // no hay monto configurado, no validar
+        }
+
+        purchTotals = PurchTotals::newPurchTable(this);
+        purchTotals.calc();
+        orderTotal = purchTotals.purchTotalAmount();
+
+        if (orderTotal > purchParams.XYZReviewMinAmount)
+        {
+            // poner en pendiente si no estaba en revision
+            if (this.XYZReviewStatus == XYZPurchReviewStatus::NotRequired)
+            {
+                this.XYZReviewStatus = XYZPurchReviewStatus::Pending;
+            }
+
+            // bloquear si no esta aprobada
+            if (this.PurchStatus == PurchStatus::Received
+                && this.XYZReviewStatus != XYZPurchReviewStatus::Approved)
+            {
+                ret = checkFailed("@XYZ:ReviewRequiredError");
+            }
+        }
+
+        return ret;
+    }
+}
+
+
+--------------------------------------------------------------------------------
+ENTREGABLE 3: Codigo X++ - Proceso Batch (Punto 4)
+--------------------------------------------------------------------------------
+
+// CONTRATO
+[DataContractAttribute]
+public class XYZPurchReviewAlertContract
+{
+    boolean simulationMode;
+
+    [DataMemberAttribute('SimulationMode')]
+    public boolean parmSimulationMode(boolean _simulationMode = simulationMode)
+    {
+        simulationMode = _simulationMode;
+        return simulationMode;
+    }
+}
+
+// SERVICIO
+public class XYZPurchReviewAlertService
+{
+    public void processAlerts(XYZPurchReviewAlertContract _contract)
+    {
+        PurchTable              purchTable;
+        PurchParameters         purchParams = PurchParameters::find();
+        XYZPurchReviewAlertLog  alertLog;
+        TransDate               limitDate;
+        Counter                 alertCount = 0;
+        boolean                 isSimulation = _contract.parmSimulationMode();
+
+        limitDate = DateTimeUtil::getToday(DateTimeUtil::getUserPreferredTimeZone())
+                    - purchParams.XYZReviewMaxDays;
+
+        if (!isSimulation)
+        {
+            ttsbegin;
+        }
+
+        // notexists join para no meter duplicados y no hacer select dentro del while
+        while select PurchId, DataAreaId, CreatedBy, CreatedDateTime from purchTable
+            where purchTable.XYZReviewStatus == XYZPurchReviewStatus::Pending
+               && purchTable.CreatedDateTime < DateTimeUtil::newDateTime(limitDate, 0)
+            notexists join alertLog
+                where alertLog.PurchId == purchTable.PurchId
+                   && alertLog.DataAreaId == purchTable.DataAreaId
+        {
+            if (!isSimulation)
+            {
+                alertLog.clear();
+                alertLog.PurchId = purchTable.PurchId;
+                alertLog.DataAreaId = purchTable.DataAreaId;
+                alertLog.AlertDate = DateTimeUtil::getToday(DateTimeUtil::getUserPreferredTimeZone());
+                alertLog.insert();
+            }
+
+            alertCount++;
+            info(strFmt("@SYS4005270", purchTable.PurchId));
+        }
+
+        if (!isSimulation)
+        {
+            ttscommit;
+        }
+
+        if (isSimulation)
+        {
+            info(strFmt("Simulacion: %1 ordenes encontradas", alertCount));
+        }
+        else
+        {
+            info(strFmt("Proceso completado: %1 alertas", alertCount));
+        }
+    }
+}
+
+// CONTROLADOR
+public class XYZPurchReviewAlertController extends SysOperationServiceController
+{
+    public void new()
+    {
+        super();
+        this.parmClassName(classStr(XYZPurchReviewAlertService));
+        this.parmMethodName(methodStr(XYZPurchReviewAlertService, processAlerts));
+        this.parmDialogCaption("@XYZ:AlertBatchCaption");
+    }
+
+    public static void main(Args _args)
+    {
+        XYZPurchReviewAlertController controller = new XYZPurchReviewAlertController();
+        controller.parmShowDialog(true);
+        controller.startOperation();
+    }
+
+    public boolean canGoBatch()
+    {
+        return true;
+    }
+}
+
+
+--------------------------------------------------------------------------------
+ENTREGABLE 4: Data Entity (Punto 5)
+--------------------------------------------------------------------------------
+
+Nombre: PurchaseOrderReview / PurchaseOrderReviews
+IsPublic: Yes
+Data Source: PurchTable
+
+Campos:
+- PurchaseOrderNumber -> PurchId (solo lectura)
+- ReviewStatus -> XYZReviewStatus (editable)
+- ReviewJustification -> XYZReviewJustification (editable)
+- DataAreaId (solo lectura)
+
+Llave: PurchaseOrderNumber + DataAreaId
+
+Ejemplo PATCH:
+/data/PurchaseOrderReviews(PurchaseOrderNumber='PO-000123',DataAreaId='usmf')
+{
+    "ReviewStatus": "Approved",
+    "ReviewJustification": "Aprobado por gerencia"
+}
+
+
+--------------------------------------------------------------------------------
+ENTREGABLE 5: Seguridad (Punto 6)
+--------------------------------------------------------------------------------
+
+ROL: XYZPurchReviewerRole
+    -> DEBER: XYZPurchReviewMaintainDuty
+        -> PRIVILEGIO: XYZPurchReviewApprovePrivilege
+            -> PurchTable (Form) = Read
+            -> XYZPurchReviewEntity = Update
+
+Segregacion de funciones:
+Conflicto XYZPurchCreateVsReviewConflict entre PurchaseOrderMaintain y
+XYZPurchReviewMaintainDuty. Severidad Error. El que crea la OC no puede
+aprobar su revision.
+
+
+--------------------------------------------------------------------------------
+ENTREGABLE 6: Pruebas (Punto 7)
+--------------------------------------------------------------------------------
+
+[SysTestClass]
+public class XYZPurchReviewValidationTest extends SysTestCase
+{
+    PurchTable purchTable;
+    PurchParameters purchParams;
+
+    public void setUp()
+    {
+        super();
+        ttsbegin;
+        purchParams = PurchParameters::find(true);
+        purchParams.XYZReviewMinAmount = 10000;
+        purchParams.XYZReviewMaxDays = 5;
+        purchParams.update();
+        ttscommit;
+    }
+
+    public void tearDown()
+    {
+        ttsbegin;
+        purchParams = PurchParameters::find(true);
+        purchParams.XYZReviewMinAmount = 0;
+        purchParams.update();
+        ttscommit;
+        super();
+    }
+
+    [SysTestMethod]
+    public void testOrderBelowMinAmount_NoReviewRequired()
+    {
+        purchTable = this.createTestPurchOrder(5000);
+        boolean result = purchTable.validateWrite();
+
+        this.assertTrue(result, "Debe validar OK");
+        this.assertEquals(XYZPurchReviewStatus::NotRequired,
+            purchTable.XYZReviewStatus, "Debe quedar en No requerida");
+    }
+
+    [SysTestMethod]
+    public void testOrderAboveMinAmount_BlocksWithoutApproval()
+    {
+        purchTable = this.createTestPurchOrder(15000);
+        purchTable.PurchStatus = PurchStatus::Received;
+        boolean result = purchTable.validateWrite();
+
+        this.assertFalse(result, "Debe bloquearse");
+        this.assertEquals(XYZPurchReviewStatus::Pending,
+            purchTable.XYZReviewStatus, "Debe cambiar a Pendiente");
+    }
+
+    [SysTestMethod]
+    public void testOrderApproved_Passes()
+    {
+        purchTable = this.createTestPurchOrder(15000);
+        purchTable.XYZReviewStatus = XYZPurchReviewStatus::Approved;
+        purchTable.PurchStatus = PurchStatus::Received;
+
+        this.assertTrue(purchTable.validateWrite(), "Aprobada debe pasar");
+    }
+
+    private PurchTable createTestPurchOrder(AmountMST _amount)
+    {
+        // crea orden de prueba con una linea del monto indicado
+        // ... codigo omitido
+    }
+}
+
+Notas: Use SysTestCase porque es el estandar. Cada test tiene su data
+independiente. Los 3 casos cubren: bajo limite, sobre limite sin aprobar,
+y aprobada.
+
+
+================================================================================
+PARTE 3 - DESARROLLO TECNICO: DYNAMICS CRM (30 puntos)
+================================================================================
+
+--------------------------------------------------------------------------------
+ENTREGABLE 1: Plugin Reglas de Cierre (Punto 1)
+--------------------------------------------------------------------------------
+
+using System;
+using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Query;
+
+namespace XYZ.Expedientes.Plugins
+{
+    // Registrar en Create y Update de new_expediente, PreOperation, Sincrono
+    public class ExpedienteReglasCierrePlugin : IPlugin
+    {
+        const int EstadoResolucionFirme = 3;
+        const int EstadoCerrado = 4;
+
+        public void Execute(IServiceProvider serviceProvider)
+        {
+            var context = (IPluginExecutionContext)serviceProvider.GetService(
+                typeof(IPluginExecutionContext));
+            var tracingService = (ITracingService)serviceProvider.GetService(
+                typeof(ITracingService));
+            var factory = (IOrganizationServiceFactory)serviceProvider.GetService(
+                typeof(IOrganizationServiceFactory));
+            var service = factory.CreateOrganizationService(context.UserId);
+
+            try
+            {
+                if (!(context.InputParameters["Target"] is Entity target))
+                    return;
+
+                Entity preImage = null;
+                int? estadoAnterior = null;
+
+                if (context.MessageName == "Update" &&
+                    context.PreEntityImages.Contains("PreImage"))
+                {
+                    preImage = context.PreEntityImages["PreImage"];
+                    estadoAnterior = preImage.GetAttributeValue<OptionSetValue>(
+                        "new_estado")?.Value;
+                }
+
+                int? nuevoEstado = target.GetAttributeValue<OptionSetValue>(
+                    "new_estado")?.Value;
+
+                // si no cambia estado, solo checar la multa
+                if (nuevoEstado == null && context.MessageName == "Update")
+                {
+                    ValidarMulta(target, preImage, tracingService);
+                    return;
+                }
+
+                // no cerrar si hay tareas abiertas
+                if (nuevoEstado == EstadoCerrado && target.Id != Guid.Empty)
+                {
+                    if (TieneTareasAbiertas(service, target.Id))
+                    {
+                        throw new InvalidPluginExecutionException(
+                            "No se puede cerrar, hay tareas pendientes.");
+                    }
+                    target["new_fechacierre"] = DateTime.UtcNow;
+                }
+
+                // no tocar multa si ya esta en resolucion firme
+                if (context.MessageName == "Update" &&
+                    estadoAnterior == EstadoResolucionFirme)
+                {
+                    ValidarMulta(target, preImage, tracingService);
+                }
+            }
+            catch (InvalidPluginExecutionException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                tracingService.Trace("Error: {0}", ex.Message);
+                throw new InvalidPluginExecutionException(
+                    "Error procesando expediente.", ex);
+            }
+        }
+
+        bool TieneTareasAbiertas(IOrganizationService svc, Guid expedienteId)
+        {
+            var qry = new QueryExpression("task")
+            {
+                ColumnSet = new ColumnSet("activityid"),
+                TopCount = 1,
+                Criteria = new FilterExpression
+                {
+                    Conditions =
+                    {
+                        new ConditionExpression("regardingobjectid",
+                            ConditionOperator.Equal, expedienteId),
+                        new ConditionExpression("statecode",
+                            ConditionOperator.Equal, 0)
+                    }
+                }
+            };
+            return svc.RetrieveMultiple(qry).Entities.Count > 0;
+        }
+
+        void ValidarMulta(Entity target, Entity pre, ITracingService trace)
+        {
+            if (!target.Contains("new_montomulta") || pre == null)
+                return;
+
+            var antes = pre.GetAttributeValue<Money>("new_montomulta")?.Value ?? 0;
+            var ahora = target.GetAttributeValue<Money>("new_montomulta")?.Value ?? 0;
+
+            if (antes != ahora)
+            {
+                trace.Trace("Bloqueando cambio de multa");
+                throw new InvalidPluginExecutionException(
+                    "No se puede cambiar la multa en Resolucion Firme.");
+            }
+        }
+    }
+}
+
+
+--------------------------------------------------------------------------------
+ENTREGABLE 2: Plugin Solicitud de Cobro (Punto 2)
+--------------------------------------------------------------------------------
+
+using System;
+using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Query;
+
+namespace XYZ.Expedientes.Plugins
+{
+    // Update de new_expediente, PostOperation, Sincrono
+    // PostOperation porque el expediente ya debe existir para la relacion
+    // Sincrono para que si falla se revierta todo
+    public class ExpedienteSolicitudCobroPlugin : IPlugin
+    {
+        const int EstadoResolucionFirme = 3;
+
+        public void Execute(IServiceProvider serviceProvider)
+        {
+            var context = (IPluginExecutionContext)serviceProvider.GetService(
+                typeof(IPluginExecutionContext));
+            var trace = (ITracingService)serviceProvider.GetService(
+                typeof(ITracingService));
+            var factory = (IOrganizationServiceFactory)serviceProvider.GetService(
+                typeof(IOrganizationServiceFactory));
+            var svc = factory.CreateOrganizationService(context.UserId);
+
+            try
+            {
+                // evitar loops
+                if (context.Depth > 2)
+                    return;
+
+                var target = (Entity)context.InputParameters["Target"];
+
+                if (!target.Contains("new_estado"))
+                    return;
+
+                int estado = target.GetAttributeValue<OptionSetValue>("new_estado").Value;
+                if (estado != EstadoResolucionFirme)
+                    return;
+
+                // ver si ya estaba en ese estado
+                if (context.PreEntityImages.Contains("PreImage"))
+                {
+                    var pre = context.PreEntityImages["PreImage"];
+                    int? anterior = pre.GetAttributeValue<OptionSetValue>("new_estado")?.Value;
+                    if (anterior == EstadoResolucionFirme)
+                        return;
+                }
+
+                // obtener monto
+                var exp = svc.Retrieve("new_expediente", target.Id,
+                    new ColumnSet("new_montomulta"));
+                decimal monto = exp.GetAttributeValue<Money>("new_montomulta")?.Value ?? 0;
+
+                if (monto <= 0)
+                    return;
+
+                // idempotencia: no duplicar
+                if (YaExisteSolicitud(svc, target.Id))
+                    return;
+
+                // crear solicitud
+                var sol = new Entity("new_solicitudcobro")
+                {
+                    ["new_expedienteid"] = new EntityReference("new_expediente", target.Id),
+                    ["new_monto"] = new Money(monto),
+                    ["new_estadocobro"] = new OptionSetValue(1) // Pendiente
+                };
+                svc.Create(sol);
+                trace.Trace("Solicitud creada");
+            }
+            catch (InvalidPluginExecutionException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                trace.Trace("Error: {0}", ex.Message);
+                throw new InvalidPluginExecutionException(
+                    "No se pudo crear la solicitud.", ex);
+            }
+        }
+
+        bool YaExisteSolicitud(IOrganizationService svc, Guid expId)
+        {
+            var qry = new QueryExpression("new_solicitudcobro")
+            {
+                ColumnSet = new ColumnSet("new_solicitudcobroid"),
+                TopCount = 1,
+                Criteria = new FilterExpression
+                {
+                    Conditions =
+                    {
+                        new ConditionExpression("new_expedienteid",
+                            ConditionOperator.Equal, expId)
+                    }
+                }
+            };
+            return svc.RetrieveMultiple(qry).Entities.Count > 0;
+        }
+    }
+}
+
+
+--------------------------------------------------------------------------------
+ENTREGABLE 3: Cliente Web API (Punto 3)
+--------------------------------------------------------------------------------
+
+using System;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Tasks;
+using Microsoft.Identity.Client;
+
+namespace XYZ.Expedientes.Integration
+{
+    public class SolicitudCobroClient : IDisposable
+    {
+        readonly HttpClient _http;
+        readonly string _url;
+        readonly IConfidentialClientApplication _auth;
+        string _token;
+        DateTime _tokenExp;
+
+        const int MaxRetries = 3;
+        const int PageSize = 50;
+
+        public SolicitudCobroClient(string crmUrl, string clientId,
+            string secret, string tenant)
+        {
+            _url = crmUrl.TrimEnd('/');
+            _http = new HttpClient();
+            _http.DefaultRequestHeaders.Add("OData-MaxVersion", "4.0");
+            _http.DefaultRequestHeaders.Add("OData-Version", "4.0");
+            _http.DefaultRequestHeaders.Accept.Add(
+                new MediaTypeWithQualityHeaderValue("application/json"));
+
+            _auth = ConfidentialClientApplicationBuilder
+                .Create(clientId)
+                .WithClientSecret(secret)
+                .WithAuthority($"https://login.microsoftonline.com/{tenant}")
+                .Build();
+        }
+
+        public async Task ProcesarPendientesAsync()
+        {
+            await Autenticar();
+
+            string nextLink = null;
+            int total = 0;
+
+            do
+            {
+                var resp = await ObtenerPendientes(nextLink);
+
+                foreach (var sol in resp.Value)
+                {
+                    await Procesar(sol);
+                    total++;
+                }
+
+                nextLink = resp.NextLink;
+            }
+            while (!string.IsNullOrEmpty(nextLink));
+
+            Console.WriteLine($"Procesadas: {total}");
+        }
+
+        async Task<ODataResp> ObtenerPendientes(string next)
+        {
+            string url = next ?? $"{_url}/api/data/v9.2/new_solicitudcobros?" +
+                "$select=new_solicitudcobroid,new_monto&$filter=new_estadocobro eq 1" +
+                $"&$top={PageSize}";
+
+            var r = await ConReintentos(() => _http.GetAsync(url));
+            r.EnsureSuccessStatusCode();
+
+            var json = await r.Content.ReadAsStringAsync();
+            return JsonSerializer.Deserialize<ODataResp>(json);
+        }
+
+        async Task Procesar(Solicitud sol)
+        {
+            try
+            {
+                // llamada a F&O (simulada por ahora)
+                var res = await EnviarAFO(sol);
+
+                if (res.Ok)
+                {
+                    await Actualizar(sol.Id, sol.ETag, 2, res.Factura, null);
+                }
+                else
+                {
+                    await Actualizar(sol.Id, sol.ETag, 3, null, res.Error);
+                }
+            }
+            catch (Exception ex)
+            {
+                await Actualizar(sol.Id, sol.ETag, 3, null, ex.Message);
+            }
+        }
+
+        async Task Actualizar(Guid id, string etag, int estado,
+            string factura, string error)
+        {
+            var data = new { new_estadocobro = estado,
+                new_numerofactura = factura, new_mensajeerror = error };
+
+            var json = JsonSerializer.Serialize(data);
+            var content = new StringContent(json, Encoding.UTF8, "application/json");
+
+            var req = new HttpRequestMessage(new HttpMethod("PATCH"),
+                $"{_url}/api/data/v9.2/new_solicitudcobros({id})");
+            req.Content = content;
+
+            // ETag para concurrencia
+            if (!string.IsNullOrEmpty(etag))
+                req.Headers.Add("If-Match", etag);
+
+            var r = await ConReintentos(() => _http.SendAsync(req));
+
+            if (r.StatusCode == HttpStatusCode.PreconditionFailed)
+            {
+                Console.WriteLine($"Concurrencia en {id}");
+                // en prod: volver a leer y reintentar
+            }
+        }
+
+        async Task<HttpResponseMessage> ConReintentos(Func<Task<HttpResponseMessage>> fn)
+        {
+            int intentos = 0;
+
+            while (true)
+            {
+                await Autenticar();
+                var r = await fn();
+
+                // rate limit
+                if ((int)r.StatusCode == 429)
+                {
+                    if (intentos >= MaxRetries)
+                        throw new Exception("Demasiados reintentos");
+
+                    int wait = 5;
+                    if (r.Headers.TryGetValues("Retry-After", out var v))
+                        int.TryParse(string.Join("", v), out wait);
+
+                    await Task.Delay(wait * 1000);
+                    intentos++;
+                    continue;
+                }
+
+                // errores de servidor
+                if ((int)r.StatusCode >= 500 && intentos < MaxRetries)
+                {
+                    await Task.Delay(2000 * (intentos + 1));
+                    intentos++;
+                    continue;
+                }
+
+                return r;
+            }
+        }
+
+        async Task Autenticar()
+        {
+            if (!string.IsNullOrEmpty(_token) && DateTime.UtcNow < _tokenExp)
+                return;
+
+            var r = await _auth.AcquireTokenForClient(new[] { $"{_url}/.default" })
+                .ExecuteAsync();
+
+            _token = r.AccessToken;
+            _tokenExp = r.ExpiresOn.UtcDateTime.AddMinutes(-5);
+
+            _http.DefaultRequestHeaders.Authorization =
+                new AuthenticationHeaderValue("Bearer", _token);
+        }
+
+        Task<ResultadoFO> EnviarAFO(Solicitud sol)
+        {
+            // TODO: implementar llamada real
+            return Task.FromResult(new ResultadoFO
+            {
+                Ok = true,
+                Factura = $"INV-{DateTime.Now:yyyyMMdd}-{Guid.NewGuid().ToString()[..8]}"
+            });
+        }
+
+        public void Dispose() => _http?.Dispose();
+    }
+
+    // DTOs
+    public class ODataResp
+    {
+        public Solicitud[] Value { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("@odata.nextLink")]
+        public string NextLink { get; set; }
+    }
+
+    public class Solicitud
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("new_solicitudcobroid")]
+        public Guid Id { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("@odata.etag")]
+        public string ETag { get; set; }
+    }
+
+    public class ResultadoFO
+    {
+        public bool Ok { get; set; }
+        public string Factura { get; set; }
+        public string Error { get; set; }
+    }
+}
+
+
+--------------------------------------------------------------------------------
+ENTREGABLE 4: Seguridad (Punto 4)
+--------------------------------------------------------------------------------
+
+Unidades de negocio: Raiz -> Supervision, Legal, Finanzas
+
+Matriz de privilegios:
+
+Analista Supervision:
+- new_expediente: Crear/Leer/Escribir/Asignar/Compartir = BU, Eliminar = ninguno
+- new_solicitudcobro: Leer = User, resto ninguno
+- task: todo BU
+
+Analista Legal:
+- new_expediente: Leer = Org, Escribir = BU, resto ninguno
+- new_solicitudcobro: Leer = Org
+- task: Leer = Org, Crear/Escribir/Eliminar/Asignar = BU
+
+Analista Finanzas:
+- Todo solo lectura a nivel Org, no edita nada
+
+Seguridad de campo para new_montomulta:
+- Habilitar seguridad de campo
+- Perfil "Modificar Multa" con permisos completos
+- Solo asignar a usuarios de Legal
+
+Equipos: usar equipos de acceso para compartir expedientes temporalmente
+entre unidades. Propietarios no aplica bien porque la colaboracion es puntual.
+
+
+--------------------------------------------------------------------------------
+ENTREGABLE 5: Registro y Despliegue (Punto 5)
+--------------------------------------------------------------------------------
+
+Registro de plugins:
+
+ExpedienteReglasCierrePlugin:
+- Create new_expediente, PreOperation, Sync, filtro: new_estado
+- Update new_expediente, PreOperation, Sync, filtro: new_estado,new_montomulta
+  PreImage: new_estado, new_montomulta
+
+ExpedienteSolicitudCobroPlugin:
+- Update new_expediente, PostOperation, Sync, filtro: new_estado
+  PreImage: new_estado, new_montomulta
+
+Pruebas sin servidor: usar FakeXrmEasy para mockear todo el contexto.
+Configurar el Target, PreImages, ejecutar y verificar excepciones o
+cambios esperados.
+
+Despliegue:
+1. DEV: registrar plugins, agregar a solucion no gestionada
+2. Exportar como gestionada
+3. TEST: importar, pruebas
+4. UAT: importar, aprobacion
+5. PROD: ventana de mantenimiento, backup, importar
+
+Reversa: tener la version anterior lista para reimportar.
+
+
+================================================================================
+OPCIONAL (puntos extra)
+================================================================================
+
+(a) FetchXML - expedientes con >2 tareas abiertas:
+
+<fetch aggregate="true">
+  <entity name="task">
+    <attribute name="regardingobjectid" alias="exp" groupby="true" />
+    <attribute name="activityid" alias="cnt" aggregate="count" />
+    <filter>
+      <condition attribute="statecode" operator="eq" value="0" />
+      <condition attribute="regardingobjectidtype" operator="eq" value="new_expediente" />
+    </filter>
+  </entity>
+</fetch>
+
+FetchXML no tiene HAVING, toca filtrar en codigo donde cnt > 2 y luego
+hacer Retrieve del expediente para traer el nombre de la entidad.
+
+
+(b) JavaScript - bloquear multa:
+
+var XYZ = XYZ || {};
+XYZ.Expediente = {};
+
+(function() {
+    "use strict";
+    var RESOLUCION_FIRME = 3;
+
+    XYZ.Expediente.onLoad = function(ctx) {
+        var form = ctx.getFormContext();
+        checarMulta(form);
+    };
+
+    XYZ.Expediente.onEstadoChange = function(ctx) {
+        var form = ctx.getFormContext();
+        checarMulta(form);
+    };
+
+    function checarMulta(form) {
+        var estado = form.getAttribute("new_estado");
+        var multa = form.getControl("new_montomulta");
+        if (!estado || !multa) return;
+
+        var bloquear = estado.getValue() === RESOLUCION_FIRME;
+        multa.setDisabled(bloquear);
+
+        if (bloquear) {
+            form.ui.setFormNotification(
+                "Multa bloqueada en Resolucion Firme", "INFO", "multa");
+        } else {
+            form.ui.clearFormNotification("multa");
+        }
+    }
+})();
+
+
+================================================================================
+FIN
+================================================================================
