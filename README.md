@@ -19,12 +19,15 @@
 │   └── 05_DataEntity_Seguridad.md
 │
 └── Parte3_CRM_CSharp/
-    ├── ExpedienteReglasCierrePlugin.cs
-    ├── ExpedienteSolicitudCobroPlugin.cs
-    ├── SolicitudCobroClient.cs
-    ├── Seguridad_Registro.md
-    ├── XYZ.Expedientes.Plugins.csproj
-    └── XYZ.Expedientes.Integration.csproj
+    ├── Plugins/
+    │   ├── ExpedienteReglasCierrePlugin.cs
+    │   ├── ExpedienteSolicitudCobroPlugin.cs
+    │   └── XYZ.Expedientes.Plugins.csproj
+    ├── Integration/
+    │   ├── SolicitudCobroClient.cs
+    │   ├── Program.cs
+    │   └── XYZ.Expedientes.Integration.csproj
+    └── Seguridad_Registro.md
 ```
 
 ---
@@ -34,14 +37,9 @@
 ### CRM Plugins (C#)
 
 ```bash
-cd Parte3_CRM_CSharp
-
-# Restaurar dependencias
-dotnet restore XYZ.Expedientes.Plugins.csproj
-
-# Compilar (requiere generar Key.snk para firmar)
-sn -k Key.snk
-dotnet build XYZ.Expedientes.Plugins.csproj
+cd Parte3_CRM_CSharp/Plugins
+dotnet restore
+dotnet build
 ```
 
 **Requisitos:**
@@ -51,13 +49,17 @@ dotnet build XYZ.Expedientes.Plugins.csproj
 **Dependencias NuGet:**
 - Microsoft.CrmSdk.CoreAssemblies 9.0.2.49
 
+> Para produccion: generar Key.snk y descomentar SignAssembly en el .csproj
+
 ### Cliente Web API (C#)
 
 ```bash
-cd Parte3_CRM_CSharp
+cd Parte3_CRM_CSharp/Integration
+dotnet restore
+dotnet build
 
-dotnet restore XYZ.Expedientes.Integration.csproj
-dotnet build XYZ.Expedientes.Integration.csproj
+# Ejecutar
+dotnet run -- https://tuorg.crm.dynamics.com client-id client-secret tenant-id
 ```
 
 **Requisitos:**

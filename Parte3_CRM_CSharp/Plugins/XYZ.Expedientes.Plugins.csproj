@@ -4,8 +4,9 @@
     <TargetFramework>net462</TargetFramework>
     <AssemblyName>XYZ.Expedientes.Plugins</AssemblyName>
     <RootNamespace>XYZ.Expedientes.Plugins</RootNamespace>
-    <SignAssembly>true</SignAssembly>
-    <AssemblyOriginatorKeyFile>Key.snk</AssemblyOriginatorKeyFile>
+    <!-- Para produccion: descomentar y generar Key.snk -->
+    <!-- <SignAssembly>true</SignAssembly> -->
+    <!-- <AssemblyOriginatorKeyFile>Key.snk</AssemblyOriginatorKeyFile> -->
   </PropertyGroup>
 
   <ItemGroup>
