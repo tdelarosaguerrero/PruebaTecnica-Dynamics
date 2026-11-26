@@ -27,6 +27,12 @@
     │   ├── SolicitudCobroClient.cs
     │   ├── Program.cs
     │   └── XYZ.Expedientes.Integration.csproj
+    ├── Tests/
+    │   ├── PruebaEscritorio.cs
+    │   ├── ExpedienteReglasCierreTests.cs
+    │   ├── ExpedienteSolicitudCobroTests.cs
+    │   ├── XYZ.Expedientes.PruebaEscritorio.csproj
+    │   └── XYZ.Expedientes.Tests.csproj
     └── Seguridad_Registro.md
 ```
 
@@ -103,3 +109,28 @@ Sistema de expedientes de supervision con multas:
 - Plugin de solicitud de cobro (idempotente)
 - Cliente Web API con paginacion, ETag y retry
 - Diseno de seguridad por unidades de negocio
+
+---
+
+## Pruebas
+
+### Prueba de Escritorio (Simulacion)
+
+```bash
+cd Parte3_CRM_CSharp/Tests
+dotnet run --project XYZ.Expedientes.PruebaEscritorio.csproj
+```
+
+Ejecuta una simulacion del flujo de los plugins con 8 casos de prueba:
+- 4 escenarios para ExpedienteReglasCierrePlugin
+- 4 escenarios para ExpedienteSolicitudCobroPlugin
+
+### Unit Tests (MSTest + Moq)
+
+```bash
+cd Parte3_CRM_CSharp/Tests
+dotnet test XYZ.Expedientes.Tests.csproj
+```
+
+> Nota: Los unit tests requieren las referencias del SDK de CRM.
+> Si no compila por temas del SDK, usar la prueba de escritorio.
