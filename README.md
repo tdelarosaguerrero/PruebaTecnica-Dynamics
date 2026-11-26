@@ -3,15 +3,17 @@
 **Candidato:** Gabriel Pichardo
 **Fecha:** Noviembre 2026
 
+---
+
 ## Estructura
 
 ```
 ├── Parte1_Teorica/
-│   └── Respuestas.md          # Preguntas P1-P10
+│   └── Respuestas.md
 │
 ├── Parte2_FO_XPlusPlus/
-│   ├── 01_ListaObjetos.md     # Inventario AOT
-│   ├── 02_ValidacionCoC.xpp   # Chain of Command
+│   ├── 01_ListaObjetos.md
+│   ├── 02_ValidacionCoC.xpp
 │   ├── 03_BatchSysOperation.xpp
 │   ├── 04_PruebasUnitarias.xpp
 │   └── 05_DataEntity_Seguridad.md
@@ -20,8 +22,65 @@
     ├── ExpedienteReglasCierrePlugin.cs
     ├── ExpedienteSolicitudCobroPlugin.cs
     ├── SolicitudCobroClient.cs
-    └── Seguridad_Registro.md
+    ├── Seguridad_Registro.md
+    ├── XYZ.Expedientes.Plugins.csproj
+    └── XYZ.Expedientes.Integration.csproj
 ```
+
+---
+
+## Como compilar
+
+### CRM Plugins (C#)
+
+```bash
+cd Parte3_CRM_CSharp
+
+# Restaurar dependencias
+dotnet restore XYZ.Expedientes.Plugins.csproj
+
+# Compilar (requiere generar Key.snk para firmar)
+sn -k Key.snk
+dotnet build XYZ.Expedientes.Plugins.csproj
+```
+
+**Requisitos:**
+- .NET Framework 4.6.2
+- Visual Studio 2019+ o dotnet CLI
+
+**Dependencias NuGet:**
+- Microsoft.CrmSdk.CoreAssemblies 9.0.2.49
+
+### Cliente Web API (C#)
+
+```bash
+cd Parte3_CRM_CSharp
+
+dotnet restore XYZ.Expedientes.Integration.csproj
+dotnet build XYZ.Expedientes.Integration.csproj
+```
+
+**Requisitos:**
+- .NET 6.0+
+
+**Dependencias NuGet:**
+- Microsoft.Identity.Client
+- System.Text.Json
+
+### F&O X++
+
+Los archivos `.xpp` se importan en Visual Studio con la extension de Dynamics 365 F&O:
+
+1. Crear modelo nuevo en AOT
+2. Importar los archivos como clases
+3. Crear los objetos de metadata (EDT, Enum, extensiones de tabla) segun `01_ListaObjetos.md`
+4. Compilar y sincronizar base de datos
+
+**Requisitos:**
+- Visual Studio 2019 con extension D365 F&O
+- Ambiente de desarrollo Tier 1
+
+---
 
 ## Contenido
 
