@@ -1,0 +1,18 @@
+# Build
+bin/
+obj/
+*.dll
+*.exe
+*.pdb
+
+# VS
+.vs/
+*.user
+*.suo
+
+# Keys
+*.snk
+*.pfx
+
+# Packages
+packages/
